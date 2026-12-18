@@ -1,6 +1,13 @@
 # Start the VM if needed, wait for SSH, and attach to the persistent tmux session "main".
+#   connect.cmd                         default size ($MachineType)
+#   connect.cmd -Big                    $BigMachineType, for heavy work such as renders
+#   connect.cmd -Size c3d-standard-8    any machine type
+param([switch]$Big, [string]$Size)
+
 . (Join-Path $PSScriptRoot 'scripts\common.ps1')
 Assert-Config
+
+$wantType = if ($Size) { $Size } elseif ($Big) { $BigMachineType } else { $MachineType }
 
 function Start-ClaudeVm {
     for ($attempt = 1; $attempt -le 3; $attempt++) {
@@ -21,8 +28,15 @@ $deadline = (Get-Date).AddMinutes(5)
 while ($true) {
     $status = Get-VmStatus
     if (-not $status) { throw "VM $VmName not found in $Zone. Run .\setup-cloud.ps1 (or check config.ps1)." }
-    if ($status -eq 'RUNNING') { break }
+    if ($status -eq 'RUNNING') {
+        $runningType = Get-VmMachineType
+        if ($runningType -ne $wantType) {
+            Write-Host "The VM is already running as $runningType. To switch to $wantType, run stop.cmd, then connect again." -ForegroundColor Yellow
+        }
+        break
+    }
     if ($status -in 'TERMINATED', 'STOPPED') {
+        Set-VmMachineType $wantType
         Start-ClaudeVm
     } elseif ($status -eq 'SUSPENDED') {
         Invoke-Gcloud compute instances resume $VmName "--zone=$Zone" "--project=$ProjectId"

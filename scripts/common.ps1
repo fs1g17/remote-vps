@@ -48,6 +48,18 @@ function Get-VmMetadataArg {
     "--metadata=enable-oslogin=TRUE,idle-shutdown-minutes=$IdleShutdownMinutes,repos=$repoList"
 }
 
+function Get-VmMachineType {
+    Get-GcloudValue compute instances describe $VmName "--zone=$Zone" "--project=$ProjectId" '--format=value(machineType.basename())'
+}
+
+# Change the VM's size. Only works while it is stopped; does nothing if it already has that size.
+function Set-VmMachineType([string]$Type) {
+    $current = Get-VmMachineType
+    if ($current -eq $Type) { return }
+    Write-Step "Changing machine type $current -> $Type"
+    Invoke-Gcloud compute instances set-machine-type $VmName "--machine-type=$Type" "--zone=$Zone" "--project=$ProjectId"
+}
+
 function Get-VmStatus([string]$InZone = $Zone) {
     Get-GcloudValue compute instances describe $VmName "--zone=$InZone" "--project=$ProjectId" '--format=value(status)'
 }

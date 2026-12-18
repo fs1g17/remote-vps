@@ -91,6 +91,16 @@ exit $failed
 EOF
   chmod 755 /usr/local/bin/clone-repos
 
+  # --- vm-stop: power off right now, from inside the VM ---
+  cat > /usr/local/bin/vm-stop <<'EOF'
+#!/bin/sh
+echo "Stopping the VM. Files, logins and repos are kept; only the disk is billed while it's stopped."
+echo "(If it was started big, the next connect.cmd puts it back to the default size.)"
+sleep 2
+sudo systemctl poweroff
+EOF
+  chmod 755 /usr/local/bin/vm-stop
+
   # --- Idle shutdown: power off after N minutes with no SSH and low load ---
   cat > /usr/local/bin/claude-vm-idle-check <<'EOF'
 #!/usr/bin/env bash

@@ -15,14 +15,16 @@ view them in your local browser through forwarded ports. Stop it when you are do
 - Docker with Compose (and a `docker-compose` alias), go-task, psql
 - ffmpeg 8.1 (static, with zscale), the libraries headless Chrome needs, and 4 GB swap
 
-## Cost (europe-west1, roughly)
+## Cost (europe-west1)
 
 | | |
 |---|---|
-| Running, e2-standard-2 | about $0.075/hour |
-| Running, e2-standard-4 | about $0.15/hour |
-| Stopped | disk only: about $5.50/month for 50 GB |
+| Running, default (e2-standard-4) | $0.147/hour |
+| Running, big (n2d-standard-8) | $0.372/hour |
+| Stopped | disk only: $5/month for 50 GB |
 | Network | small; outbound data is billed per GB |
+
+Other sizes are listed under [VM sizes](#vm-sizes).
 
 ## One-time setup
 
@@ -72,8 +74,9 @@ Everything is stored on the VM's disk and survives stops.
 
 - **Connect:** double-click `connect.cmd`. It starts the VM if it's stopped, waits for SSH, forwards the
   ports in `$ForwardPorts` and attaches to tmux.
+- **Connect big** (renders, heavy builds): `connect-big.cmd`. See [VM sizes](#vm-sizes).
 - **Detach and keep Claude running:** `Ctrl-b` then `d`. You'll be asked whether to stop the VM.
-- **Stop:** `stop.cmd`.
+- **Stop:** see [Stopping](#stopping).
 - **Plain SSH:** `ssh claude-vm` also works, including VS Code Remote-SSH for breakpoint debugging. It only works while the VM is running.
 - **From your phone:** the Google Cloud app can start and stop the VM.
 
@@ -90,9 +93,55 @@ Whatever runs on the VM on a forwarded port shows up on your machine at the same
   Only port 3000 needs forwarding. To use the deployed backend instead, set `BACKEND_BASE_URL=https://ai-up.ru/api`
   and restart `npm run dev`.
 - Remotion Studio's preview plays in your local browser, so heavy compositions depend on your laptop's CPU.
-  Final renders run on the VM. For raw-to-reel rendering, a bigger machine helps (see below).
+  Final renders run on the VM. For raw-to-reel rendering, use `connect-big.cmd`.
 - To forward an extra port once: `ssh -N -L 8080:localhost:8080 claude-vm` in a second terminal.
 - If a local port is already taken, ssh prints a warning and the rest still works.
+
+## Stopping
+
+| How | When it stops |
+|---|---|
+| Type `vm-stop` inside the VM | immediately |
+| Detach (`Ctrl-b` `d`) and answer `y` | immediately |
+| `stop.cmd` on your PC | immediately (also puts a big VM back to the default size) |
+| Just close the terminal or lose Wi-Fi | after the idle timeout: about 60-70 minutes |
+
+Closing the terminal does **not** stop the VM within 3 minutes. The 3 minutes is how long the VM takes to
+notice a dead connection. After that, the idle clock starts, and the VM powers off once it has had no
+connection and no load for `$IdleShutdownMinutes` (default 60). It checks every 5 minutes. Lower
+`$IdleShutdownMinutes` (for example to 20) if you often walk away without stopping it.
+
+## VM sizes
+
+Prices are on-demand for europe-west1, from Google's billing catalog (December 2026). The disk adds about $0.007/hour.
+
+| Machine | vCPU / RAM | $/hour | 60 h/month | Good for |
+|---|---|---|---|---|
+| e2-standard-2 | 2 / 8 GB | $0.074 | $4.40 | one project, light work |
+| **e2-standard-4** *(default)* | 4 / 16 GB | $0.147 | $8.80 | Claude + subagents, front + back + Postgres, tests in parallel |
+| e2-highmem-4 | 4 / 32 GB | $0.199 | $11.90 | when RAM is the limit |
+| n2d-standard-4 | 4 / 16 GB | $0.186 | $11.20 | faster cores than E2 |
+| e2-standard-8 | 8 / 32 GB | $0.295 | $17.70 | cheap 8 cores, slower ones |
+| **n2d-standard-8** *(big)* | 8 / 32 GB | $0.372 | $22.30 | raw-to-reel renders, heavy builds |
+
+- Claude and its subagents are light: one `claude` process, mostly waiting on the API. What uses CPU and
+  RAM is what Claude runs: dev servers, builds, tests, Docker, headless Chrome.
+- E2 cores are the slowest per core. N2D (AMD) cores are faster, so builds and renders finish sooner.
+- **Not C3D, C4 or C4D** without extra work. They're fast and similar in price, but C3D needs a gVNIC network
+  card and C4/C4D need Hyperdisk storage, which this VM wasn't created with. Switching would mean
+  recreating the VM around its disk.
+
+**How to change the size**
+
+| What | How |
+|---|---|
+| Big for one session | `connect-big.cmd` (or `connect.cmd -Big`). `stop.cmd` or the next plain `connect.cmd` puts it back. |
+| Any size for one session | `connect.cmd -Size e2-highmem-4` |
+| Change the default | set `$MachineType` in `config.ps1`; the next connect applies it |
+| Change what "big" means | set `$BigMachineType` in `config.ps1` |
+
+The size can only change while the VM is stopped. If it's running, connect tells you to stop it first.
+Your disk, logins and repos are the same at every size.
 
 ## Changing things
 
@@ -102,11 +151,7 @@ Whatever runs on the VM on a forwarded port shows up on your machine at the same
   An idle timeout of `0` turns idle shutdown off.
 - **Forwarded ports:** edit `$ForwardPorts` in `config.ps1`; used on the next connect.
 - **Disk size:** raise `$DiskSizeGb` and re-run `setup-cloud.ps1` (it grows on the next boot). Disks can't shrink.
-- **Bigger machine** (e.g. for raw-to-reel renders): stop the VM, then run:
-  ```powershell
-  gcloud compute instances set-machine-type claude-vm --machine-type=e2-standard-4 --zone=<zone> --project=<project>
-  ```
-  Also update `config.ps1`.
+- **Machine size:** see [VM sizes](#vm-sizes).
 - **Zone out of capacity** (start fails with a resources error): wait a few minutes, or move the VM with
   `.\move-zone.ps1 -NewZone europe-west1-c`. The disk is copied across via a snapshot.
 
@@ -115,6 +160,7 @@ Whatever runs on the VM on a forwarded port shows up on your machine at the same
 The VM is idle when it has no SSH connection and its 5-minute load average is at most 0.5. A connected
 terminal keeps it alive. A detached tmux session with Claude just waiting does not, so it stops after the timeout.
 If a connection dies without closing cleanly (lid shut, Wi-Fi gone), the VM drops it after about 3 minutes.
+A long render with nobody connected keeps it alive through the load check.
 
 ## Security notes
 
