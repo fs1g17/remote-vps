@@ -31,6 +31,14 @@ $Repos = @(
 $LocalReposDir = Join-Path $HOME "Documents\GitHub"
 $EnvFiles = @{
     "front"       = @(".env")
-    "back"        = @(".env/local")          # local only: prod secrets stay off the VM
+    "back"        = @(".env/local", ".vscode/launch.json")   # local only: prod secrets stay off the VM
     "raw-to-reel" = @(".env", ".env.local")
+}
+# A .vscode/launch.json is trimmed on the way: only these debug configurations are copied
+# (back's others point at the prod database), and these env vars are added where missing.
+$LaunchJsonKeep        = @("API")
+$LaunchJsonEnvDefaults = @{
+    "TRUSTED_PROXIES"  = "127.0.0.1/32,::1/128"   # required by back's API; local proxy only
+    "LEGACY_JWT_UNTIL" = "2099-01-01T00:00:00Z"   # required by back's API (RFC 3339); far future for local dev
+    "OAUTH_STATE_SECRET" = "local-dev-only-oauth-state-secret-not-used-in-prod"   # required; signs OAuth state locally
 }

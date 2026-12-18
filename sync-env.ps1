@@ -10,6 +10,28 @@ Assert-Config
 if ((Get-VmStatus) -ne 'RUNNING') { throw "$VmName is not running. Start it with connect.cmd first." }
 
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+
+# Keep only the $LaunchJsonKeep configurations of a VS Code launch.json and add $LaunchJsonEnvDefaults.
+function Convert-LaunchJson([string]$Path) {
+    $raw = [IO.File]::ReadAllText($Path)
+    $raw = [regex]::Replace($raw, '(?m)^\s*//.*$', '')        # JSONC line comments
+    $raw = [regex]::Replace($raw, ',(\s*[}\]])', '$1')        # trailing commas
+    $json = $raw | ConvertFrom-Json
+    $all = @($json.configurations)
+    $keep = @($all | Where-Object { $LaunchJsonKeep -contains $_.name })
+    foreach ($c in $keep) {
+        if (-not $c.env) { $c | Add-Member -NotePropertyName env -NotePropertyValue ([pscustomobject]@{}) }
+        foreach ($k in $LaunchJsonEnvDefaults.Keys) {
+            if ($c.env.PSObject.Properties.Name -notcontains $k) {
+                $c.env | Add-Member -NotePropertyName $k -NotePropertyValue $LaunchJsonEnvDefaults[$k]
+            }
+        }
+    }
+    $json.configurations = $keep
+    [IO.File]::WriteAllText($Path, ($json | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding $false))
+    $dropped = @($all | Where-Object { $LaunchJsonKeep -notcontains $_.name } | ForEach-Object { $_.name })
+    Write-Host "  launch.json: kept $(($keep | ForEach-Object { $_.name }) -join ', ')$(if ($dropped) { "; left out $($dropped -join ', ')" })"
+}
 $names = if ($Repo) { $Repo } else { $EnvFiles.Keys }
 $problems = 0
 
@@ -23,8 +45,18 @@ foreach ($name in $names) {
 
     Write-Step "$name : $($paths -join ', ')"
     $tmp = Join-Path $env:TEMP "claude-vm-env-$name.tar"
+    $stage = Join-Path $env:TEMP "claude-vm-env-$name"
     try {
-        & $tar -cf $tmp -C $src @paths
+        # Stage a copy so files can be trimmed without touching the originals.
+        Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+        foreach ($p in $paths) {
+            $to = Join-Path $stage $p
+            New-Item -ItemType Directory -Force (Split-Path $to -Parent) | Out-Null
+            Copy-Item -Recurse -Force (Join-Path $src $p) $to
+        }
+        $launch = Join-Path $stage '.vscode\launch.json'
+        if (Test-Path $launch) { Convert-LaunchJson $launch }
+        & $tar -cf $tmp -C $stage @paths
         if ($LASTEXITCODE -ne 0) { throw "tar failed for $name" }
         & scp -q $tmp "${SshHostAlias}:/tmp/env-$name.tar"
         if ($LASTEXITCODE -ne 0) { throw "scp failed for $name" }
@@ -40,6 +72,7 @@ foreach ($name in $names) {
         }
     } finally {
         Remove-Item $tmp -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
     }
 }
 

@@ -86,7 +86,7 @@ Whatever runs on the VM on a forwarded port shows up on your machine at the same
 
 | Project | Run on the VM | Open locally |
 |---|---|---|
-| front (+ back) | back: `task up` (Postgres + migrations), then the API; front: `npm run dev` | <http://localhost:3000/app> |
+| front + back | once: `go install github.com/pressly/goose/v3/cmd/goose@latest` and `npm ci` in `~/code/front`; then in `~/code/front`: `BACK_REPO=~/code/back npm run start:dev` (Postgres, migrations, API, front) | <http://localhost:3000/app> |
 | raw-to-reel | `npm run dev` | <http://localhost:3210> (web), <http://localhost:3211> (Remotion Studio) |
 
 - The front's Next.js server calls the backend inside the VM (`BACKEND_BASE_URL=http://127.0.0.1:8080/api`).
@@ -171,6 +171,8 @@ A long render with nobody connected keeps it alive through the load check.
   `gcloud` inside it uses only what you sign in with.
 - Your logins and the copied `.env` files sit on the VM's disk. Anyone who can SSH in (only
   your Google account) can read them. `sync-env` copies back's local env files only; prod env files stay off the VM.
+  back's `.vscode/launch.json` is copied with only its `API` configuration (the others point at the prod
+  database), and `TRUSTED_PROXIES` is added to it, because front's `start:dev` reads the backend's env from there.
 - Docker publishes ports like Postgres's 5432 on all interfaces. That's fine here: the firewall only admits SSH from IAP.
 - The boot disk is set not to auto-delete, so deleting the VM by accident keeps your data.
 
