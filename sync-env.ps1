@@ -1,0 +1,47 @@
+# Copy git-ignored env files ($EnvFiles in config.ps1) from this PC's repos to ~/code/<repo> on the VM.
+# Goes through the same IAP tunnel as SSH; secrets never touch git. Run it after clone-repos on the VM.
+#   .\sync-env.ps1                # all repos in $EnvFiles
+#   .\sync-env.ps1 -Repo front    # just one
+param([string[]]$Repo)
+
+. (Join-Path $PSScriptRoot 'scripts\common.ps1')
+Assert-Config
+
+if ((Get-VmStatus) -ne 'RUNNING') { throw "$VmName is not running. Start it with connect.cmd first." }
+
+$tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+$names = if ($Repo) { $Repo } else { $EnvFiles.Keys }
+$problems = 0
+
+foreach ($name in $names) {
+    if (-not $EnvFiles.ContainsKey($name)) { Write-Host "No env files configured for '$name'." -ForegroundColor Yellow; $problems++; continue }
+    $src = Join-Path $LocalReposDir $name
+    $paths = @($EnvFiles[$name] | Where-Object { Test-Path (Join-Path $src $_) })
+    $missing = @($EnvFiles[$name] | Where-Object { $paths -notcontains $_ })
+    foreach ($m in $missing) { Write-Host "  skip $name/$m (not found on this PC)" -ForegroundColor Yellow }
+    if (-not $paths) { $problems++; continue }
+
+    Write-Step "$name : $($paths -join ', ')"
+    $tmp = Join-Path $env:TEMP "claude-vm-env-$name.tar"
+    try {
+        & $tar -cf $tmp -C $src @paths
+        if ($LASTEXITCODE -ne 0) { throw "tar failed for $name" }
+        & scp -q $tmp "${SshHostAlias}:/tmp/env-$name.tar"
+        if ($LASTEXITCODE -ne 0) { throw "scp failed for $name" }
+        $list = $paths -join ' '
+        # No double quotes in the remote command: PowerShell 5.1 mangles them for ssh.exe.
+        $remote ="f=/tmp/env-$name.tar; d=~/code/$name; if [ -d `$d/.git ]; then tar -xf `$f -C `$d; (cd `$d && chmod -R go-rwx $list); rm -f `$f; echo copied; else rm -f `$f; echo not-cloned; fi"
+        $result = & ssh $SshHostAlias $remote
+        if ($result -match 'not-cloned') {
+            Write-Host "  ~/code/$name is not cloned on the VM yet. Run clone-repos there, then sync-env again." -ForegroundColor Yellow
+            $problems++
+        } else {
+            Write-Host "  copied to ~/code/$name (readable only by you)"
+        }
+    } finally {
+        Remove-Item $tmp -ErrorAction SilentlyContinue
+    }
+}
+
+if ($problems) { exit 1 }
+Write-Host 'Env files are on the VM.' -ForegroundColor Green
