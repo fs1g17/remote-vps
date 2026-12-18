@@ -19,7 +19,7 @@ view them in your local browser through forwarded ports. Stop it when you are do
 
 | | |
 |---|---|
-| Running, default (e2-standard-4) | $0.147/hour |
+| Running, default (e2-standard-8) | $0.295/hour |
 | Running, big (n2d-standard-8) | $0.372/hour |
 | Stopped | disk only: $5/month for 50 GB |
 | Network | small; outbound data is billed per GB |
@@ -118,15 +118,18 @@ Prices are on-demand for europe-west1, from Google's billing catalog (December 2
 | Machine | vCPU / RAM | $/hour | 60 h/month | Good for |
 |---|---|---|---|---|
 | e2-standard-2 | 2 / 8 GB | $0.074 | $4.40 | one project, light work |
-| **e2-standard-4** *(default)* | 4 / 16 GB | $0.147 | $8.80 | Claude + subagents, front + back + Postgres, tests in parallel |
+| e2-standard-4 | 4 / 16 GB | $0.147 | $8.80 | Claude + subagents, front + back + Postgres, tests in parallel |
 | e2-highmem-4 | 4 / 32 GB | $0.199 | $11.90 | when RAM is the limit |
 | n2d-standard-4 | 4 / 16 GB | $0.186 | $11.20 | faster cores than E2 |
-| e2-standard-8 | 8 / 32 GB | $0.295 | $17.70 | cheap 8 cores, slower ones |
+| **e2-standard-8** *(default)* | 8 / 32 GB | $0.295 | $17.70 | everything above with room to spare, including renders; cheap 8 cores, slower ones |
+| n2d-custom-8-16384 | 8 / 16 GB | $0.322 | $19.30 | custom size: faster cores, less RAM |
 | **n2d-standard-8** *(big)* | 8 / 32 GB | $0.372 | $22.30 | raw-to-reel renders, heavy builds |
 
 - Claude and its subagents are light: one `claude` process, mostly waiting on the API. What uses CPU and
   RAM is what Claude runs: dev servers, builds, tests, Docker, headless Chrome.
 - E2 cores are the slowest per core. N2D (AMD) cores are faster, so builds and renders finish sooner.
+- Any CPU/RAM mix works as a custom size: `<family>-custom-<vCPUs>-<RAM in MB>`, for example
+  `e2-custom-8-16384`. Custom sizes cost about 5% more per core and per GB.
 - **Not C3D, C4 or C4D** without extra work. They're fast and similar in price, but C3D needs a gVNIC network
   card and C4/C4D need Hyperdisk storage, which this VM wasn't created with. Switching would mean
   recreating the VM around its disk.

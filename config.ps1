@@ -4,7 +4,7 @@ $ProjectId   = "remote-coding-agent-518112"   # the Google Cloud project you cre
 $Region      = "europe-west1"      # Belgium. Others: europe-west2 London, europe-west4 Netherlands, europe-west3 Frankfurt
 $Zone        = "europe-west1-b"    # must be inside $Region
 $VmName      = "claude-vm"
-$MachineType    = "e2-standard-4"  # default size: 4 vCPU / 16 GB. See "VM sizes" in README.md.
+$MachineType    = "e2-standard-8"  # default size: 8 vCPU / 32 GB. See "VM sizes" in README.md.
 $BigMachineType = "n2d-standard-8" # used by connect-big.cmd (connect.cmd -Big): 8 vCPU / 32 GB, faster cores
 $DiskSizeGb  = 50                  # can only grow; setup-cloud.ps1 resizes an existing disk
 
